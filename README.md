@@ -2,8 +2,10 @@
 
 Turn a Git diff and the usages of changed declarations into a self-contained HTML report.
 
+![An order discount change in diff-clarify, with the change list on the left, the code diff in the center, and confirmed and possible usages on the right](assets/report-preview.png)
+
 ```sh
-cargo install --path .
+cargo install --git https://github.com/sunnyone/diff-clarify
 diff-clarify main...feature -o review.html --json review.json
 diff-clarify HEAD --open
 ```
@@ -34,4 +36,11 @@ The browser tests use Playwright's Chromium Headless Shell. Set `DIFF_CLARIFY_CH
 ```sh
 cargo build --locked
 node tests/browser.mjs
+```
+
+To refresh the README preview, build the release binary and run the capture script with a local Chromium Headless Shell.
+
+```sh
+cargo build --release --locked
+DIFF_CLARIFY_CHROMIUM=/path/to/chrome-headless-shell bash assets/capture-preview.sh
 ```

@@ -11,8 +11,11 @@ const browserPath = process.env.DIFF_CLARIFY_CHROMIUM ?? (shell && join(cache, s
 assert(browserPath && existsSync(browserPath), 'Set DIFF_CLARIFY_CHROMIUM to a Chromium headless shell');
 
 const scratch = mkdtempSync(join(process.env.DIFF_CLARIFY_TEST_TMP ?? tmpdir(), 'diff-clarify-browser-'));
-const report = process.argv[2] ? resolve(process.argv[2]) : join(scratch, 'report.html');
-const screenshots = process.argv[3] && resolve(process.argv[3]);
+const preview = process.argv[2] === '--preview';
+const reportArg = process.argv[preview ? 3 : 2];
+const screenshotArg = process.argv[preview ? 4 : 3];
+const report = reportArg ? resolve(reportArg) : join(scratch, 'report.html');
+const screenshots = screenshotArg && resolve(screenshotArg);
 const git = (...args) => execFileSync('git', args, { cwd: scratch, encoding: 'utf8' });
 
 function fixture() {
@@ -131,10 +134,21 @@ async function connect() {
 }
 
 const foreground = `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`;
-let app;
-try {
-  if (!process.argv[2]) fixture();
-  app = await connect();
+async function capturePreview(app) {
+  await app.size(1200, 850);
+  await app.visit();
+  const candidate = await app.evaluate(`(() => {
+    const summary = document.querySelector(".impact-card.active .cand > summary");
+    if (!summary) return false;
+    summary.click();
+    return true;
+  })()`);
+  assert(candidate, 'The preview should show a possible usage');
+  await app.evaluate(foreground);
+  await app.shot('preview');
+}
+
+async function verify(app) {
   const { send, evaluate: js, key } = app;
   await app.size(1440, 960);
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
@@ -247,6 +261,14 @@ try {
   assert.deepEqual(app.requests.filter(url => /^https?:|^wss?:/i.test(url)), []);
   assert.deepEqual(app.errors, []);
   console.log('Chromium: diff order, no network, CSP, no-JS links, keyboard, panel switching, 390px, print OK');
+}
+
+let app;
+try {
+  if (!reportArg) fixture();
+  app = await connect();
+  if (preview) await capturePreview(app);
+  else await verify(app);
 } finally {
   if (app) await app.close();
   rmSync(scratch, { recursive: true, force: true });
