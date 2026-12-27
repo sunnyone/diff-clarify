@@ -1,0 +1,22 @@
+[package]
+name = "diff-clarify"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "Turn Git diffs and their impact into self-contained HTML reports"
+
+[dependencies]
+anyhow = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+gix = "0.91"
+imara-diff = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+askama = "0.16"
+tempfile = "3"
+syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+sha2 = "0.10"
+base64 = "0.22"
+sem-core = { version = "=0.30.1", default-features = false, features = ["parallel", "lang-rust", "lang-typescript", "lang-go", "lang-php", "lang-python", "lang-java", "lang-kotlin"] }

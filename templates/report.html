@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{ policy }}">
+<title>Diff and Impact · {{ report.range }}</title>
+<style>{{ css|safe }}</style>
+</head>
+<body>
+<header>
+  <h1>Diff and Impact</h1>
+  <p class="range"><code>{{ report.range }}</code></p>
+  <dl>
+    <div><dt>Line changes</dt><dd>{{ files.len() }} file{{ files.len()|pluralize }} · <span class="p">+{{ added }}</span> <span class="m">−{{ removed }}</span></dd></div>
+    {% if !impacts.is_empty() %}
+    <div><dt>Changed declarations</dt><dd>{{ report.changes.len() }}{% for (status, count) in breakdown %} · {{ status.label() }} {{ count }}{% endfor %}</dd></div>
+    <div><dt>Impact</dt><dd>✓ Confirmed {{ resolved }} · ? Possible {{ candidates }}</dd></div>
+    {% endif %}
+  </dl>
+  {% if !limits.is_empty() || !unsupported.is_empty() %}
+  <details class="limits" open><summary>Analysis limitations</summary>
+    <ul>{% for limit in limits %}<li>{{ limit }}</li>{% endfor %}
+    {% if !unsupported.is_empty() %}<li><details><summary>Unsupported language in {{ unsupported.len() }} file{{ unsupported.len()|pluralize }}</summary>
+      <ul>{% for path in unsupported %}<li><code>{{ path }}</code></li>{% endfor %}</ul>
+    </details></li>{% endif %}</ul>
+  </details>
+  {% endif %}
+</header>
+<nav aria-label="Changes">
+  <h2>Changes</h2>
+  {% if !impacts.is_empty() %}
+  <div class="tools" hidden>
+    <input id="q" type="search" aria-label="Declaration name" placeholder="Filter by declaration name">
+    <label><input id="only" type="checkbox"> Has unchanged usages</label>
+    <button id="expand" type="button">Expand all</button>
+  </div>
+  <div class="cols"><span title="Confirmed usages in unchanged declarations"><abbr aria-label="Confirmed usages in unchanged declarations">U</abbr></span><span title="Confirmed usages in modified declarations"><abbr aria-label="Confirmed usages in modified declarations">M</abbr></span><span title="Possible usages"><abbr aria-label="Possible usages">P</abbr></span></div>
+  {% endif %}
+  <ul class="toc">
+  {% for view in files %}
+    <li class="group file">
+      <a href="{{ view.href }}" class="file-link {{ view.file.status.class() }}"><span class="sg" title="{{ view.file.status.label() }}">{{ view.file.status.mark() }}</span><span class="nm">{% if !view.directory.is_empty() %}<span>{{ view.directory }}/</span><wbr>{% endif %}<b>{{ view.basename }}</b></span></a>
+      <ul>
+      {% for group in view.groups %}
+        {% if !group.name.is_empty() %}
+        <li class="group">
+          {% if let Some(h) = group.container %}{% call nav_link(h) %}{% endcall %}
+          {% else %}<span class="group-name nm"><span class="sg none"></span><span class="kd" title="{{ group.kind }}">{{ group.glyph }}</span><span class="nm">{% if group.kind == "impl" %}impl {% else if group.kind == "module" || group.kind == "mod" %}mod {% endif %}{% call nav_name(group.parts.as_slice()) %}{% endcall %}</span></span>{% endif %}
+          <ul>
+        {% endif %}
+        {% for h in group.changes %}<li>{% call nav_link(h) %}{% endcall %}</li>{% endfor %}
+        {% if !group.name.is_empty() %}</ul></li>{% endif %}
+      {% endfor %}
+      </ul>
+    </li>
+  {% endfor %}
+  </ul>
+</nav>
+<main>
+{% for view in files %}
+  <section class="file">
+    <h2 id="{{ view.file.id }}"><span class="nm">{{ view.file.path }}</span><span class="pm"><span class="p">+{{ view.file.added }}</span> <span class="m">−{{ view.file.removed }}</span></span></h2>
+    {% if let Some(old) = view.file.old_path %}<p class="sub">Previous path <code>{{ old }}</code></p>{% endif %}
+    {% if view.file.binary %}
+    <p class="note">Binary diff unavailable.</p>
+    {% else if !view.rows.is_empty() %}
+    <table class="diff" aria-label="Diff for {{ view.file.path }}"><colgroup><col class="line-number"><col class="line-number"><col class="line-mark"><col></colgroup><tbody>
+    {% for row in view.rows %}
+      {% match row %}
+      {% when Row::Heading with (h) %}
+      <tr class="{{ h.change.status.class() }}" data-change><th colspan="4">
+        <h3 id="{{ h.change.id }}" tabindex="-1" data-change-heading data-impact="{{ h.impact_id }}">
+          <span class="sg" title="{{ h.change.status.label() }}">{{ h.change.status.mark() }}</span>
+          <span class="kd" title="{{ h.change.kind }}">{{ h.glyph }}</span>
+          <span class="change-label">{{ h.change.status.label() }} {{ h.kind }}</span>
+          <span class="nm">{% if let Some(parent) = h.change.parent %}{{ parent }} › {% endif %}{% if let Some(old) = h.change.old_name %}{{ old }} → {% endif %}{{ h.display_name }}</span>
+          <a class="jump" href="{{ h.impact_href }}" data-impact-link="{{ h.change.id }}">{{ h.confirmed }} confirmed usage{{ h.confirmed|pluralize }}{% if h.unmodified > 0 %} ({{ h.unmodified }} unchanged){% endif %}{% if h.candidates > 0 %} · {{ h.candidates }} possible{% endif %}</a>
+        </h3>
+      </th></tr>
+      {% when Row::Line with (r) %}
+      <tr id="{{ r.line.id }}" class="{{ r.class }} {{ r.band }}"{% if !r.band.is_empty() %} data-change{% endif %}>
+        <td>{{ r.old }}</td><td>{{ r.new }}</td><td>{{ r.mark }}</td><td><code>{{ r.code|safe }}</code></td>
+      </tr>
+      {% when Row::Gap %}
+      <tr class="gap"><td colspan="4" class="skip">…</td></tr>
+      {% endmatch %}
+    {% endfor %}
+    </tbody></table>
+    {% else %}
+    <p class="note">No lines changed.</p>
+    {% endif %}
+  </section>
+{% endfor %}
+</main>
+{% if !impacts.is_empty() %}
+<aside aria-labelledby="impact-title">
+  <h2 id="impact-title">Impact</h2>
+  <p class="note impact-note">Possible usages may refer to other declarations. An empty result does not rule out impact.</p>
+  <div class="impact-panel">
+  {% for impact in impacts %}
+  <section class="impact-card" id="{{ impact.heading.impact_id }}" tabindex="-1">
+    <h3>{{ impact.label }} of <code>{{ impact.heading.change.name }}</code></h3>
+    <p class="sub"><a href="{{ impact.heading.href }}">Back to diff</a> · {{ impact.heading.change.path }}</p>
+    <div class="impact">
+    {% if !impact.unmodified.is_empty() %}
+      <p class="lab">{{ impact.heading.unmodified }} unchanged usage{{ impact.heading.unmodified|pluralize }}</p>
+      {% call sites(impact.unmodified.as_slice()) %}{% endcall %}
+    {% endif %}
+    {% if !impact.modified.is_empty() %}
+      <details class="fold"{% if impact.heading.modified <= 8 %} open{% endif %}>
+        <summary>{{ impact.heading.modified }} modified usage{{ impact.heading.modified|pluralize }}</summary>
+        {% call sites(impact.modified.as_slice()) %}{% endcall %}
+      </details>
+    {% endif %}
+    {% if !impact.levels.is_empty() %}
+      {% for level in impact.levels %}
+      <details class="fold ind"><summary>Indirect · depth {{ level.depth }}</summary>
+        <ul class="flat">
+        {% for (path, callers) in level.callers %}
+          <li><code class="fp">{{ path }}</code><ul>
+          {% for item in callers %}
+            <li>{{ item.declaration.start }} {% call caller_label(item.name) %}{% endcall %} <span class="q">← {{ item.via }}</span>
+              {% if item.declaration.changed %}<span class="chip">Modified</span>{% else %}<span class="chip un">Unchanged</span>{% endif %}
+              {% if item.unresolved > 0 %}<span class="q">{{ item.unresolved }} more unresolved usage{{ item.unresolved|pluralize }}</span>{% endif %}
+            </li>
+          {% endfor %}
+          </ul></li>
+        {% endfor %}
+        </ul>
+      {% endfor %}
+      {% for level in impact.levels %}</details>{% endfor %}
+    {% endif %}
+    {% if !impact.candidates.is_empty() %}
+      <details class="fold cand"><summary>{{ impact.heading.candidates }} possible usage{{ impact.heading.candidates|pluralize }}</summary>
+        {% call sites(impact.candidates.as_slice()) %}{% endcall %}
+      </details>
+    {% endif %}
+    {% if impact.heading.total == 0 %}<p class="note">No usages found by this analysis.</p>{% endif %}
+    </div>
+  </section>
+  {% endfor %}
+  </div>
+</aside>
+{% endif %}
+<script>{{ js|safe }}</script>
+</body>
+</html>
+
+{% macro caller_label(name) %}
+<span class="kd" title="{{ name.kind }}" role="img" aria-label="{{ name.kind }}">{{ name.glyph }}</span>
+<code class="nm">{% if !name.parent.is_empty() %}{{ name.parent }} › {% endif %}{{ name.name }}</code>
+{% endmacro %}
+
+{% macro snippet(parts) %}<code>{{ parts.0 }}{% if !parts.1.is_empty() %}<mark>{{ parts.1 }}</mark>{% endif %}{{ parts.2 }}</code>{% endmacro %}
+
+{% macro sites(items) %}
+<ul class="users">
+{% for group in items %}
+  <li{% if !group.changed %} class="un"{% endif %}>
+    <div class="who">
+      {% call caller_label(group.name) %}{% endcall %}
+      {% if let Some(_) = group.sites[0].reason %}<span class="chip maybe">? Possible</span>
+      {% else %}<span class="chip sure">✓ Confirmed</span>{% endif %}
+      {% if group.changed %}<span class="chip">Modified</span>{% else %}<span class="chip un">Unchanged</span>{% endif %}
+      {% if group.before %}<span class="chip">Before change</span>{% endif %}
+    </div>
+    <p class="fp">{{ group.path }}</p>
+    {% if group.unresolved > 0 %}<p class="q">{{ group.unresolved }} more unresolved usage{{ group.unresolved|pluralize }}</p>{% endif %}
+    {% for v in group.sites %}
+    <div class="use-site">
+      <p class="fp">L{{ v.site.line }}:{{ v.site.column }}{% if let Some(reason) = v.reason %} · {{ reason }}{% endif %}</p>
+      {% if let Some(link) = v.link %}
+      <a class="pl" href="{{ link }}">{% call snippet(v.code) %}{% endcall %}</a>
+      {% else %}
+      <details class="pl"><summary>{% call snippet(v.code) %}{% endcall %}</summary><div class="near">
+        {% for (number, text) in v.near %}
+        <div{% if *number == v.site.line %} class="me"{% endif %}><span class="no">{{ number }}</span>
+        {% if *number == v.site.line %}{% call snippet(v.code) %}{% endcall %}{% else %}<code>{{ text }}</code>{% endif %}</div>
+        {% endfor %}
+      </div></details>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </li>
+{% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro nav_link(h) %}
+<a href="{{ h.href }}" class="{{ h.change.status.class() }}" data-change="{{ h.change.id }}" data-unmodified="{{ h.unmodified }}">
+  <span class="sg" title="{{ h.change.status.label() }}">{{ h.change.status.mark() }}</span>
+  <span class="kd" title="{{ h.kind }}">{{ h.glyph }}</span>
+  <span class="nm" title="{{ h.change.name }}">{% call nav_name(h.parts.as_slice()) %}{% endcall %}</span>
+  <span class="nums"><span class="nu">{% if h.unmodified > 0 %}{{ h.unmodified }}{% endif %}</span><span>{% if h.modified > 0 %}{{ h.modified }}{% endif %}</span><span>{% if h.candidates > 0 %}{{ h.candidates }}{% endif %}</span></span>
+</a>
+{% endmacro %}
+
+{% macro nav_name(parts) %}{% for part in parts %}<span class="name-part">{{ part }}</span>{% if !loop.last %}<wbr>{% endif %}{% endfor %}{% endmacro %}

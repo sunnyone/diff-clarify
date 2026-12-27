@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "check": "tsc --noEmit --strict --target ES2022 --lib ES2022,DOM,DOM.Iterable --moduleResolution bundler --module ESNext report.ts"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.0",
+    "vite": "8.4.6"
+  }
+}
